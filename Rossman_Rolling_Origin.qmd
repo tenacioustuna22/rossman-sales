@@ -1,0 +1,101 @@
+---
+title: "Rossman_Rolling_Origin"
+format: html
+editor: visual
+---
+
+Organization
+
+```{r}
+library("tidyverse")
+Rossman <- read_csv("data/raw/train.csv")
+Rossman <- filter(Rossman, Open == 1)
+Rossman <- mutate(Rossman, 
+                  YMD = as.numeric(ymd(Date))
+                  )
+Rossman$Open <- NULL
+Rossman <- Rossman |> arrange(YMD)
+Rossman <- Rossman |> relocate(Sales, YMD, Store, Customers)
+```
+
+```{r}
+dates <- sort(unique(Rossman$YMD))
+w <- length(dates)
+w_cv <- floor(w * 0.85)
+
+cutoff <- dates[w_cv]
+
+test <- filter(Rossman, YMD > cutoff)
+no_test <- filter(Rossman, YMD <= cutoff)
+```
+
+```{r}
+initial <- 365
+horizon <- 14
+step <- 14
+
+origin <- seq(from = initial, to = w_cv - horizon, by = step)
+```
+
+models: This was more so for proof of concept, might come back later to try and get more accurate prediction.
+
+```{r}
+formulas <- c(
+  "Sales ~ Store"
+  )
+```
+
+functions:
+
+```{r}
+fit_model <- function(formula, data) {
+  lm(as.formula(formula), data)
+}
+```
+
+```{r}
+RMSE <- function(model, data) {
+  prediction <- predict(model, data)
+  sqrt(mean((data$Sales - prediction)^2, na.rm = FALSE))
+}
+```
+
+```{r}
+combine <- function(formula, train_data, test_data) {
+  fitted <- fit_model(formula, train_data)
+  RMSE(fitted, test_data)
+}
+```
+
+```{r}
+fold <- function(k, formula) {
+  tr <- filter(no_test, YMD <= dates[k])
+  va <- filter(no_test, YMD > dates[k], YMD <= dates[k + horizon])
+  combine(formula, tr, va)
+}
+```
+
+```{r}
+cv_folds <- function(formula) {
+  mean(map_dbl(origin, fold, formula))
+}
+```
+
+operations
+
+```{r}
+cv_rmse <- map_dbl(formulas, cv_folds)
+```
+
+```{r}
+table <- tibble(
+  Model = paste0("Model ", seq_along(formulas)),
+  RMSE = cv_rmse, 
+  Formula = formulas
+)
+```
+
+```{r}
+ggplot(Rossman, aes(x = Sales)) + 
+  geom_histogram()
+```
